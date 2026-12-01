@@ -43,6 +43,12 @@
 #   Configure the system to forward the logs specified in the
 #   ``$simp_rsyslog::security_relevant_logs`` variable
 #
+#   * ``undef`` (the default) leaves any existing forwarding rule alone,
+#     unless ``rsyslog::config::purge_rule_dir`` purges the rule directory.
+#   * ``false`` stops forwarding. With simp/rsyslog 11 or later, it also
+#     removes the forwarding rule that ``true`` wrote. Set it to stop
+#     forwarding from a node that had it on.
+#
 # @param log_servers
 #   The log servers to which to send remote logs
 #
@@ -109,7 +115,7 @@
 #
 class simp_rsyslog (
   Boolean                     $is_server            = false,
-  Boolean                     $forward_logs         = false,
+  Optional[Boolean]           $forward_logs         = undef,
   Array[String]               $log_servers          = simplib::lookup('simp_options::syslog::log_servers', { 'default_value' => [] }),
   Array[String]               $failover_log_servers = simplib::lookup('simp_options::syslog::failover_log_servers', { 'default_value' => [] }),
   Hash[String, Array[String]] $log_collection       = {},
@@ -187,7 +193,8 @@ class simp_rsyslog (
     contain 'simp_rsyslog::local'
   }
 
-  if $forward_logs {
+  # Also contained when false, so the class can remove its forwarding rule.
+  if $forward_logs =~ NotUndef {
     contain 'simp_rsyslog::forward'
   }
 

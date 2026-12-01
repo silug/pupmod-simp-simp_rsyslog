@@ -56,6 +56,11 @@
 #   @see https://www.rsyslog.com/doc/v8-stable/configuration/modules/omfwd.html
 #   for more information on how to set this.
 #
+# @param rsyslog_version
+#   The installed simp/rsyslog version, read from the module's metadata. With
+#   11.0.0 or later, ``simp_rsyslog::forward_logs`` set to ``false`` removes
+#   the forwarding rule, and ``use_tls`` can be set.
+#
 # @author https://github.com/simp/pupmod-simp-simp_rsyslog/graphs/contributors
 #
 class simp_rsyslog::forward (
@@ -64,8 +69,23 @@ class simp_rsyslog::forward (
   Boolean                  $stop_processing = false,
   Optional[Boolean]        $use_tls         = undef,
   Optional[String]         $permitted_peers = undef,
+  String[1]                $rsyslog_version = load_module_metadata('rsyslog')['version'],
 ) {
   assert_private()
+
+  $_rule_name = "${order}_simp_rsyslog_profile_remote"
+
+  unless $simp_rsyslog::forward_logs {
+    # simp/rsyslog 11 no longer purges its rule directory by default, so the
+    # forwarding rule an earlier run wrote has to be removed by name. Older
+    # versions purge it and have no `ensure`.
+    if versioncmp($rsyslog_version, '11.0.0') >= 0 {
+      rsyslog::rule::remote { $_rule_name:
+        ensure => 'absent',
+      }
+    }
+    return()
+  }
 
   if empty($simp_rsyslog::log_servers) {
     fail('You must specify ::simp_rsyslog::log_servers when attempting to forward logs')
@@ -76,11 +96,8 @@ class simp_rsyslog::forward (
   }
 
   # Only passed when set: ``use_tls`` doesn't exist before simp/rsyslog 11.0.0
-  if $use_tls =~ Boolean {
-    $_rsyslog_version = load_module_metadata('rsyslog')['version']
-    if versioncmp($_rsyslog_version, '11.0.0') < 0 {
-      fail("simp_rsyslog::forward::use_tls requires simp/rsyslog 11.0.0 or later, but ${_rsyslog_version} is installed. Leave it unset and use rsyslog::enable_tls_logging instead.")
-    }
+  if $use_tls =~ Boolean and versioncmp($rsyslog_version, '11.0.0') < 0 {
+    fail("simp_rsyslog::forward::use_tls requires simp/rsyslog 11.0.0 or later, but ${rsyslog_version} is installed. Leave it unset and use rsyslog::enable_tls_logging instead.")
   }
 
   $_tls_params = $use_tls ? {
@@ -88,7 +105,7 @@ class simp_rsyslog::forward (
     default => { 'use_tls' => $use_tls },
   }
 
-  rsyslog::rule::remote { "${order}_simp_rsyslog_profile_remote":
+  rsyslog::rule::remote { $_rule_name:
     rule                          => $simp_rsyslog::security_relevant_logs,
     dest                          => $simp_rsyslog::log_servers,
     failover_log_servers          => $simp_rsyslog::failover_log_servers,
